@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Journal de Trading Privé</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; background: #f4f4f4; margin:0; padding:0; }
+  header { background:#222; color:#fff; padding:10px 20px; text-align:center; }
+  h1 { margin:0; }
+  main { padding:20px; max-width:900px; margin:auto; }
+  input, select, textarea, button { width:100%; padding:8px; margin:5px 0; box-sizing:border-box; }
+  table { width:100%; border-collapse: collapse; margin-top:20px; }
+  th, td { border:1px solid #ccc; padding:8px; text-align:left; }
+  img { max-width:100px; display:block; margin-top:5px; }
+  #loginDiv { text-align:center; margin-top:50px; }
+  #stats { background:#fff; padding:10px; margin-bottom:20px; }
+</style>
+</head>
+<body>
+
+<div id="loginDiv">
+  <h2>Connexion</h2>
+  <input type="password" id="password" placeholder="Mot de passe">
+  <button onclick="login()">Se connecter</button>
+  <p id="loginMsg" style="color:red;"></p>
+</div>
+
+<div id="mainDiv" style="display:none;">
+  <header><h1>Journal de Trading Privé</h1></header>
+  <main>
+    <div id="stats">
+      <h2>Statistiques</h2>
+      <p>Total Gains : <span id="totalGain">0</span></p>
+      <p>Total Pertes : <span id="totalLoss">0</span></p>
+      <p>Gain Net : <span id="netGain">0</span></p>
+      <p>% Trades Gagnants : <span id="winPercent">0%</span></p>
+      <canvas id="performanceChart" height="150"></canvas>
+    </div>
+
+    <h2>Ajouter un trade</h2>
+    <input type="date" id="tradeDate">
+    <input type="text" id="asset" placeholder="Actif (ex: Gold)">
+    <input type="number" id="entryPrice" placeholder="Prix d'entrée">
+    <input type="number" id="exitPrice" placeholder="Prix de sortie">
+    <input type="number" id="lot" placeholder="Taille de position / lot">
+    <input type="number" id="stopLoss" placeholder="Stop Loss">
+    <input type="number" id="takeProfit" placeholder="Take Profit">
+    <input type="number" id="gainLoss" placeholder="Gain / Perte">
+    <textarea id="notes" placeholder="Notes / Analyse"></textarea>
+    <input type="file" id="photo">
+    <button onclick="addTrade()">Ajouter le trade</button>
+
+    <h2>Mes trades</h2>
+    <table id="tradeTable">
+      <thead>
+        <tr>
+          <th>Date</th><th>Actif</th><th>Entrée</th><th>Sortie</th><th>Lot</th>
+          <th>SL</th><th>TP</th><th>Gain/Perte</th><th>Photo</th><th>Notes</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </main>
+</div>
+
+<script>
+const PASSWORD = "tonmotdepasse"; // change le mot de passe ici
+let trades = [];
+
+// Charger les trades sauvegardés
+if(localStorage.getItem("trades")) {
+  trades = JSON.parse(localStorage.getItem("trades"));
+}
+
+function login() {
+  const pass = document.getElementById('password').value;
+  if(pass === PASSWORD){
+    document.getElementById('loginDiv').style.display = 'none';
+    document.getElementById('mainDiv').style.display = 'block';
+    displayTrades();
+  } else {
+    document.getElementById('loginMsg').textContent = "Mot de passe incorrect !";
+  }
+}
+
+function addTrade() {
+  const date = document.getElementById('tradeDate').value;
+  const asset = document.getElementById('asset').value;
+  const entry = document.getElementById('entryPrice').value;
+  const exit = document.getElementById('exitPrice').value;
+  const lot = document.getElementById('lot').value;
+  const sl = document.getElementById('stopLoss').value;
+  const tp = document.getElementById('takeProfit').value;
+  const gainLoss = parseFloat(document.getElementById('gainLoss').value) || 0;
+  const notes = document.getElementById('notes').value;
+  const photoFile = document.getElementById('photo').files[0];
+
+  if(!date || !asset) { alert("Date et actif obligatoires"); return; }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const photo = e.target.result || "";
+    const trade = {date, asset, entry, exit, lot, sl, tp, gainLoss, notes, photo};
+    trades.push(trade);
+    localStorage.setItem("trades", JSON.stringify(trades)); // sauvegarde automatique
+    displayTrades();
+    clearForm();
+  }
+  if(photoFile) {
+    reader.readAsDataURL(photoFile);
+  } else {
+    reader.onload({target:{result:""}});
+  }
+}
+
+function displayTrades() {
+  const tbody = document.querySelector("#tradeTable tbody");
+  tbody.innerHTML = "";
+  trades.forEach(t => {
+    tbody.innerHTML += `<tr>
+      <td>${t.date}</td>
+      <td>${t.asset}</td>
+      <td>${t.entry}</td>
+      <td>${t.exit}</td>
+      <td>${t.lot}</td>
+      <td>${t.sl}</td>
+      <td>${t.tp}</td>
+      <td>${t.gainLoss}</td>
+      <td>${t.photo ? `<img src="${t.photo}">` : ""}</td>
+      <td>${t.notes}</td>
+    </tr>`;
+  });
+  updateStats();
+}
+
+function clearForm() {
+  document.getElementById('tradeDate').value="";
+  document.getElementById('asset').value="";
+  document.getElementById('entryPrice').value="";
+  document.getElementById('exitPrice').value="";
+  document.getElementById('lot').value="";
+  document.getElementById('stopLoss').value="";
+  document.getElementById('takeProfit').value="";
+  document.getElementById('gainLoss').value="";
+  document.getElementById('notes').value="";
+  document.getElementById('photo').value="";
+}
+
+// --- Statistiques et graphique ---
+function updateStats() {
+  let totalGain = 0, totalLoss = 0, wins = 0, cumulative = [];
+  let net = 0;
+  trades.forEach(t => {
+    if(t.gainLoss > 0) { totalGain += t.gainLoss; wins++; }
+    else { totalLoss += t.gainLoss; }
+    net += t.gainLoss;
+    cumulative.push(net);
+  });
+  document.getElementById('totalGain').textContent = totalGain.toFixed(2);
+  document.getElementById('totalLoss').textContent = totalLoss.toFixed(2);
+  document.getElementById('netGain').textContent = net.toFixed(2);
+  document.getElementById('winPercent').textContent = trades.length ? ((wins/trades.length)*100).toFixed(1)+"%" : "0%";
+
+  // graphique
+  const ctx = document.getElementById('performanceChart').getContext('2d');
+  if(window.performanceChart) window.performanceChart.destroy();
+  window.performanceChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: trades.map(t => t.date),
+      datasets: [{
+        label: 'Performance cumulative',
+        data: cumulative,
+        borderColor: 'green',
+        backgroundColor: 'rgba(0,255,0,0.1)',
+        fill:true,
+        tension:0.2
+      }]
+    },
+    options: { responsive:true, maintainAspectRatio:false }
+  });
+}
+</script>
+
+</body>
+</html>
